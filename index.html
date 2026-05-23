@@ -1,0 +1,1571 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Chennai UHI — Urban Heat Island Predictor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Syne:wght@400;600;700;800&family=DM+Mono:wght@300;400;500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+<style>
+:root {
+  --bg:        #0a0c10;
+  --surface:   #111318;
+  --card:      #161a22;
+  --border:    #1f2530;
+  --accent:    #ff5c35;
+  --amber:     #ffb830;
+  --cyan:      #00d4c8;
+  --text:      #e8ecf4;
+  --muted:     #6b7488;
+  --mild:      #00d4c8;
+  --moderate:  #ffb830;
+  --high:      #ff8c42;
+  --extreme:   #ff5c35;
+  --negligible:#4ade80;
+  --low:       #86efac;
+  --severe:    #ef4444;
+  --font-head: 'Syne', sans-serif;
+  --font-mono: 'DM Mono', monospace;
+  --shadow:    0 18px 60px rgba(0,0,0,.45);
+  --shadow-sm: 0 10px 26px rgba(0,0,0,.35);
+  --radius-lg: 12px;
+  --pad-3: 18px;
+  --gap-2: 14px;
+}
+
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+html { scroll-behavior: smooth; }
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 14px;
+  line-height: 1.6;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── GRID BACKGROUND ── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    linear-gradient(rgba(255,92,53,.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(255,92,53,.04) 1px, transparent 1px);
+  background-size: 40px 40px;
+  pointer-events: none; z-index: 0;
+}
+
+body::after{
+  content:'';
+  position: fixed; inset: 0;
+  background:
+    radial-gradient(900px 420px at 50% 10%, rgba(255,92,53,.14), transparent 60%),
+    radial-gradient(700px 400px at 15% 25%, rgba(0,212,200,.08), transparent 62%),
+    radial-gradient(700px 500px at 85% 35%, rgba(255,184,48,.07), transparent 65%);
+  pointer-events:none;
+  z-index:0;
+}
+
+/* ── HEADER ── */
+header {
+  position: sticky; top: 0; z-index: 100;
+  background: rgba(10,12,16,.92);
+  backdrop-filter: blur(16px);
+  border-bottom: 1px solid var(--border);
+  padding: 12px 24px;
+}
+.header-inner {
+  max-width: 1040px;
+  width: 100%;
+  margin: 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+.logo {
+  font-family: var(--font-head);
+  font-size: 20px; font-weight: 800;
+  letter-spacing: -.5px;
+}
+.logo span { color: var(--accent); }
+.status-pill {
+  margin-left: auto;
+  display: flex; align-items: center; gap: 6px;
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 4px 12px;
+  font-size: 11px; color: var(--muted);
+}
+.dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+.dot.live { background: #4ade80; box-shadow: 0 0 6px #4ade80; animation: pulse 2s infinite; }
+.dot.sim { background: var(--amber); box-shadow: 0 0 6px var(--amber); animation: pulse 2s infinite; }
+@keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.5} }
+
+/* ── LAYOUT ── */
+.wrapper {
+  position: relative; z-index: 1;
+  max-width: 1040px;
+  width: 100%;
+  margin-left: auto;
+  margin-right: auto;
+  padding: 14px 18px 28px;
+}
+
+/* ── HERO ── */
+.hero {
+  text-align: center;
+  padding: 20px 0 16px;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 16px;
+}
+.hero-tag {
+  display: inline-block;
+  font-family: var(--font-mono);
+  font-size: 10px; letter-spacing: 2px;
+  text-transform: uppercase;
+  color: var(--accent);
+  border: 1px solid var(--accent);
+  border-radius: 3px;
+  padding: 3px 10px;
+  margin-bottom: 16px;
+}
+.hero h1 {
+  font-family: var(--font-head);
+  font-size: clamp(28px, 5vw, 52px);
+  font-weight: 800; line-height: 1.1;
+  margin-bottom: 12px;
+}
+.hero h1 span { color: var(--accent); }
+.hero p { color: var(--muted); max-width: 520px; margin: 0 auto; font-size: 13px; }
+
+/* ── METRIC BAR ── */
+.metric-bar {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: 12px; margin-bottom: 32px;
+}
+.metric {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 14px 16px;
+  transition: border-color .2s;
+}
+.metric:hover { border-color: var(--accent); }
+.metric-val {
+  font-family: var(--font-head);
+  font-size: 22px; font-weight: 700;
+  color: var(--accent);
+}
+.metric-label { font-size: 10px; color: var(--muted); letter-spacing: 1px; text-transform: uppercase; margin-top: 2px; }
+
+/* ── TABS ── */
+.tabs {
+  display: flex; gap: 4px;
+  justify-content: center;
+  flex-wrap: wrap;
+  border-bottom: 1px solid var(--border);
+  margin-bottom: 18px;
+  overflow-x: auto;
+  padding-bottom: 2px;
+}
+.tab {
+  padding: 8px 16px;
+  font-family: var(--font-mono);
+  font-size: 12px; letter-spacing: .5px;
+  color: var(--muted);
+  background: none; border: none;
+  border-bottom: 2px solid transparent;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: all .2s;
+}
+.tab:hover { color: var(--text); }
+.tab.active { color: var(--accent); border-bottom-color: var(--accent); }
+.tab:focus-visible{
+  outline: 2px solid rgba(255,92,53,.45);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+.tab-panel { display: none; }
+.tab-panel.active {
+  display: flex;
+  justify-content: center;
+}
+.tab-panel .card {
+  width: 100%;
+  max-width: 720px;
+}
+#panel-forecast .card,
+#panel-uhiforecast .card,
+#panel-areas .card {
+  max-width: 100%;
+}
+
+/* ── CARDS ── */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  padding: var(--pad-3);
+  box-shadow: var(--shadow-sm);
+  transition: transform .18s ease, border-color .18s ease, box-shadow .18s ease;
+}
+.card:hover{
+  border-color: rgba(255,92,53,.35);
+  box-shadow: var(--shadow);
+}
+.card-title {
+  font-family: var(--font-head);
+  font-size: 14px; font-weight: 700;
+  margin-bottom: 16px;
+  color: var(--text);
+  display: flex; align-items: center; gap: 8px;
+}
+.card-title::before {
+  content: ''; display: block;
+  width: 3px; height: 14px;
+  background: var(--accent); border-radius: 2px;
+}
+
+/* ── FORM GRID ── */
+.form-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+  gap: var(--gap-2);
+  margin-bottom: 16px;
+}
+.field label {
+  display: block;
+  font-size: 11px; letter-spacing: 1px;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin-bottom: 6px;
+}
+.field-help{
+  margin-top: 5px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.muted-note{
+  font-size: 12px;
+  color: var(--muted);
+  margin-bottom: 12px;
+}
+.field input, .field select {
+  width: 100%;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  color: var(--text);
+  font-family: var(--font-mono);
+  font-size: 13px;
+  padding: 8px 10px;
+  outline: none;
+  transition: border-color .2s;
+  appearance: none;
+}
+.field input:focus, .field select:focus { border-color: var(--accent); box-shadow: 0 0 0 3px rgba(255,92,53,.14); }
+.field input:hover, .field select:hover { border-color: rgba(255,92,53,.25); }
+.field select {
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0l5 6 5-6z' fill='%236b7488'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 10px center;
+  padding-right: 28px;
+}
+
+/* ── BUTTONS ── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 9px 20px;
+  font-family: var(--font-mono);
+  font-size: 12px; letter-spacing: .5px;
+  font-weight: 500;
+  border: none; border-radius: 6px;
+  cursor: pointer;
+  transition: all .2s;
+}
+.btn-primary {
+  background: var(--accent);
+  color: #fff;
+}
+.btn-primary:hover { background: #ff7a5a; transform: translateY(-1px); box-shadow: 0 12px 30px rgba(255,92,53,.22); }
+.btn:focus-visible{ outline: 2px solid rgba(255,92,53,.55); outline-offset: 2px; }
+.btn-secondary {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text);
+}
+.btn-secondary:hover { border-color: var(--accent); color: var(--accent); }
+.btn:disabled { opacity: .5; cursor: not-allowed; transform: none !important; }
+
+/* ── RESULT PANEL ── */
+.result-panel {
+  margin-top: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 18px;
+  display: none;
+  animation: fadeIn .3s ease;
+}
+.result-panel.visible { display: block; }
+@keyframes fadeIn { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+.result-main {
+  display: flex; align-items: baseline; gap: 10px;
+  margin-bottom: 14px;
+}
+.result-temp {
+  font-family: var(--font-head);
+  font-size: 48px; font-weight: 800;
+  line-height: 1;
+}
+.result-unit { font-size: 20px; color: var(--muted); }
+.result-meta { color: var(--muted); font-size: 12px; }
+.result-meta strong { color: var(--text); }
+
+.badges { display: flex; flex-wrap: wrap; gap: 6px; margin: 10px 0; }
+.badge {
+  display: inline-flex; align-items: center; gap: 4px;
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 3px 9px;
+  font-weight: 500;
+}
+.badge-mild     { background: rgba(0,212,200,.15); color: var(--mild); border: 1px solid rgba(0,212,200,.3); }
+.badge-moderate { background: rgba(255,184,48,.15); color: var(--moderate); border: 1px solid rgba(255,184,48,.3); }
+.badge-high     { background: rgba(255,140,66,.15); color: var(--high); border: 1px solid rgba(255,140,66,.3); }
+.badge-extreme  { background: rgba(255,92,53,.15); color: var(--extreme); border: 1px solid rgba(255,92,53,.3); }
+.badge-season   { background: rgba(107,116,136,.15); color: var(--muted); border: 1px solid var(--border); }
+.badge-area     { background: rgba(0,212,200,.1); color: var(--cyan); border: 1px solid rgba(0,212,200,.2); }
+
+.suggestion-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border: 1px solid rgba(255,184,48,.28);
+  border-radius: 8px;
+  background: rgba(255,184,48,.06);
+}
+.suggestion-title {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 1px;
+  color: var(--amber);
+  margin-bottom: 8px;
+}
+.suggestion-analysis {
+  font-size: 11px;
+  color: var(--muted);
+  margin-bottom: 8px;
+}
+.suggestion-list {
+  margin: 0;
+  padding-left: 16px;
+}
+.suggestion-list li {
+  font-size: 12px;
+  color: var(--text);
+  margin: 4px 0;
+}
+
+/* ── UHI GAUGE ── */
+.uhi-gauge-wrap { margin: 18px 0; }
+.uhi-label-row { display: flex; justify-content: space-between; margin-bottom: 6px; font-size: 11px; color: var(--muted); }
+.uhi-bar-track {
+  height: 12px; border-radius: 6px;
+  background: linear-gradient(90deg, #4ade80 0%, #ffb830 40%, #ff8c42 65%, #ff5c35 85%, #ef4444 100%);
+  position: relative;
+}
+.uhi-bar-needle {
+  position: absolute; top: -5px;
+  width: 4px; height: 22px;
+  background: #fff;
+  border-radius: 2px;
+  box-shadow: 0 0 8px rgba(255,255,255,.6);
+  transform: translateX(-50%);
+  transition: left .6s cubic-bezier(.34,1.56,.64,1);
+}
+.uhi-value-row { display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
+.uhi-intensity-num {
+  font-family: var(--font-head);
+  font-size: 32px; font-weight: 800;
+}
+.uhi-category {
+  font-size: 11px; font-weight: 600;
+  letter-spacing: 1px; text-transform: uppercase;
+  padding: 4px 10px; border-radius: 20px;
+}
+.cat-negligible { background: rgba(74,222,128,.2); color: #4ade80; }
+.cat-low        { background: rgba(134,239,172,.2); color: #86efac; }
+.cat-moderate   { background: rgba(255,184,48,.2);  color: var(--amber); }
+.cat-high       { background: rgba(255,140,66,.2);  color: var(--high); }
+.cat-severe     { background: rgba(239,68,68,.2);   color: #ef4444; }
+
+/* ── FORECAST TABLE ── */
+.forecast-table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12px; }
+.forecast-table th {
+  text-align: left; padding: 8px 10px;
+  color: var(--muted); font-weight: 400;
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+.forecast-table td {
+  padding: 7px 10px;
+  border-bottom: 1px solid rgba(31,37,48,.6);
+}
+.forecast-table tr:hover td { background: rgba(255,92,53,.04); }
+.temp-cell { font-family: var(--font-head); font-weight: 600; }
+
+/* ── AREA GRID ── */
+.area-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(160px, 1fr));
+  gap: 10px; margin-top: 12px;
+}
+.area-card {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 12px;
+  cursor: pointer;
+  transition: all .2s;
+}
+.area-card:hover { border-color: var(--accent); transform: translateY(-2px); }
+.area-name { font-family: var(--font-head); font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.area-temp { font-size: 20px; font-weight: 700; font-family: var(--font-head); }
+.area-season { font-size: 10px; color: var(--muted); margin-top: 2px; }
+.toolbar-row { display:flex; gap:10px; align-items:center; flex-wrap:wrap; margin-bottom:12px; }
+.toolbar-label { font-size:11px; color:var(--muted); }
+#areasMap { height: 320px; border: 1px solid var(--border); border-radius: 8px; margin-bottom: 14px; }
+
+/* ── HISTORY CHART ── */
+.chart-wrap { position: relative; height: 200px; margin-top: 14px; }
+canvas { width: 100% !important; }
+
+/* ── TWO-COL LAYOUT ── */
+.two-col { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+@media(max-width:700px){ .two-col { grid-template-columns: 1fr; } }
+
+/* ── SECTION HEADER ── */
+.section-header {
+  display: flex; align-items: center; justify-content: space-between;
+  margin-bottom: 14px;
+}
+.section-title {
+  font-family: var(--font-head);
+  font-size: 16px; font-weight: 700;
+}
+
+/* ── SPINNER ── */
+.spinner {
+  display: inline-block; width: 14px; height: 14px;
+  border: 2px solid rgba(255,255,255,.2);
+  border-top-color: #fff;
+  border-radius: 50%;
+  animation: spin .6s linear infinite;
+}
+@keyframes spin { to{transform:rotate(360deg)} }
+
+/* ── RURAL ANCHORS ── */
+.anchor-list { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.anchor-item {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  padding: 8px 12px;
+  font-size: 11px;
+}
+.anchor-item .an { color: var(--muted); } 
+.anchor-item .at { font-family: var(--font-head); font-weight: 700; color: var(--cyan); }
+
+/* ── INFO BOX ── */
+.info-box {
+  background: rgba(0,212,200,.06);
+  border: 1px solid rgba(0,212,200,.2);
+  border-radius: 6px;
+  padding: 12px 14px;
+  font-size: 12px; color: #a0e8e5;
+  margin-top: 10px;
+}
+
+/* ── ERROR ── */
+.error-msg {
+  background: rgba(239,68,68,.1);
+  border: 1px solid rgba(239,68,68,.3);
+  border-radius: 6px;
+  padding: 10px 14px;
+  color: #fca5a5;
+  font-size: 12px; margin-top: 10px; display:none;
+}
+.error-msg.visible { display:block; }
+
+/* ── SCROLLBAR ── */
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); }
+::-webkit-scrollbar-thumb { background: var(--border); border-radius: 3px; }
+
+/* ── RESPONSIVE POLISH ── */
+@media (max-width:700px){
+  header { padding: 10px 14px; }
+  .header-inner { flex-wrap: wrap; gap: 10px; }
+  .wrapper { padding: 12px 12px 22px; }
+  .hero { padding: 16px 0 12px; }
+  .card { padding: 14px 14px; }
+  .form-grid { grid-template-columns: 1fr; gap: 10px; }
+  .btn { width: 100%; justify-content: center; }
+}
+</style>
+</head>
+<body>
+
+<!-- HEADER -->
+<header>
+  <div class="header-inner">
+    <div class="logo">UHI</div>
+    <div style="font-size:10px;color:var(--muted);letter-spacing:1px;text-transform:uppercase">
+      Chennai Urban Heat Island Predictor
+    </div>
+    <div class="status-pill">
+      <div class="dot" id="statusDot"></div>
+      <span id="statusText">Connecting…</span>
+    </div>
+  </div>
+</header>
+
+<div class="wrapper">
+
+  <!-- HERO -->
+  <div class="hero">
+    <h1>Urban Heat Island<br><span>Prediction System</span></h1>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('predict', this)">Predict</button>
+    <button class="tab" onclick="switchTab('uhi', this)">UHI Intensity</button>
+    <button class="tab" onclick="switchTab('forecast', this)">Forecast</button>
+    <button class="tab" onclick="switchTab('uhiforecast', this)">UHI Forecast</button>
+    <button class="tab" onclick="switchTab('history', this)">Historical</button>
+    <button class="tab" onclick="switchTab('areas', this)">All Areas</button>
+  </div>
+
+  <!-- ══ TAB: PREDICT ══ -->
+  <div class="tab-panel active" id="panel-predict">
+    <div class="card">
+      <div class="card-title">Temperature Prediction</div>
+      <div class="muted-note">Enter location and date, then click predict. Suggested ranges are shown below each field.</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Longitude</label>
+          <input type="number" id="p-lon" value="80.25" step="0.001" min="80.00" max="80.30">
+          <div class="field-help">Range: 80.00 to 80.30</div>
+        </div>
+        <div class="field">
+          <label>Latitude</label>
+          <input type="number" id="p-lat" value="13.07" step="0.001" min="12.80" max="13.30">
+          <div class="field-help">Range: 12.80 to 13.30</div>
+        </div>
+        <div class="field">
+          <label>Year</label>
+          <select id="p-year"></select>
+          <div class="field-help">Allowed: 2026 to 2030</div>
+        </div>
+        <div class="field">
+          <label>Month</label>
+          <select id="p-month">
+            <option value="1">January</option><option value="2">February</option>
+            <option value="3">March</option><option value="4">April</option>
+            <option value="5" selected>May</option><option value="6">June</option>
+            <option value="7">July</option><option value="8">August</option>
+            <option value="9">September</option><option value="10">October</option>
+            <option value="11">November</option><option value="12">December</option>
+          </select>
+          <div class="field-help">Pick month for temperature prediction</div>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="runPredict()" id="predictBtn">
+        <span>Predict Temperature</span>
+      </button>
+      <div class="error-msg" id="predictErr"></div>
+
+      <div class="result-panel" id="predictResult">
+        <div class="result-main">
+          <div class="result-temp" id="r-temp" style="color:var(--accent)">—</div>
+          <div class="result-unit">°C</div>
+        </div>
+        <div class="badges" id="r-badges"></div>
+        <div class="chart-wrap" style="height:180px;margin-top:10px">
+          <canvas id="predictTrendChart"></canvas>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAB: UHI INTENSITY ══ -->
+  <div class="tab-panel" id="panel-uhi">
+    <div class="card">
+      <div class="card-title">Urban Heat Island Intensity</div>
+      <div class="info-box">
+        UHI Intensity = Local temperature − Average temperature of 4 nearest outer stations
+      </div>
+      <div class="muted-note" style="margin-top:10px">Use same location inputs to compare urban and rural baseline temperatures.</div>
+      <div class="form-grid" style="margin-top:14px">
+        <div class="field">
+          <label>Longitude</label>
+          <input type="number" id="u-lon" value="80.25" step="0.001" min="80.00" max="80.30">
+          <div class="field-help">Range: 80.00 to 80.30</div>
+        </div>
+        <div class="field">
+          <label>Latitude</label>
+          <input type="number" id="u-lat" value="13.07" step="0.001" min="12.80" max="13.30">
+          <div class="field-help">Range: 12.80 to 13.30</div>
+        </div>
+        <div class="field">
+          <label>Year</label>
+          <select id="u-year"></select>
+          <div class="field-help">Allowed: 2026 to 2030</div>
+        </div>
+        <div class="field">
+          <label>Month</label>
+          <select id="u-month">
+            <option value="1">January</option><option value="2">February</option>
+            <option value="3">March</option><option value="4">April</option>
+            <option value="5" selected>May</option><option value="6">June</option>
+            <option value="7">July</option><option value="8">August</option>
+            <option value="9">September</option><option value="10">October</option>
+            <option value="11">November</option><option value="12">December</option>
+          </select>
+          <div class="field-help">Select month for UHI calculation</div>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="runUHI()" id="uhiBtn">
+        <span>Calculate UHI Intensity</span>
+      </button>
+      <div class="error-msg" id="uhiErr"></div>
+
+      <div class="result-panel" id="uhiResult">
+        <div class="two-col">
+          <div>
+            <div style="font-size:10px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;margin-bottom:4px">Urban Temp</div>
+            <div style="font-family:var(--font-head);font-size:36px;font-weight:800;color:var(--accent)" id="u-urban">—</div>
+            <div style="font-size:11px;color:var(--muted)" id="u-area">—</div>
+          </div>
+          <div>
+            <div style="font-size:10px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;margin-bottom:4px">Rural Baseline</div>
+            <div style="font-family:var(--font-head);font-size:36px;font-weight:800;color:var(--cyan)" id="u-rural">—</div>
+            <div style="font-size:11px;color:var(--muted)">4 nearest refs avg</div>
+          </div>
+        </div>
+
+        <div class="uhi-gauge-wrap" style="margin:20px 0">
+          <div class="uhi-label-row">
+            <span>Negligible</span><span>Low</span><span>Moderate</span><span>High</span><span>Severe</span>
+          </div>
+          <div class="uhi-bar-track">
+            <div class="uhi-bar-needle" id="uhiNeedle" style="left:0%"></div>
+          </div>
+          <div class="uhi-value-row">
+            <div>
+              <div style="font-size:10px;color:var(--muted);margin-bottom:2px">UHI INTENSITY</div>
+              <span class="uhi-intensity-num" id="u-intensity">—</span>
+              <span style="font-size:14px;color:var(--muted)"> °C</span>
+            </div>
+            <span class="uhi-category" id="u-category">—</span>
+          </div>
+        </div>
+
+        <div style="font-size:12px;color:var(--muted);margin-top:4px;line-height:1.8" id="u-desc">—</div>
+
+        <div style="margin-top:16px">
+          <div style="font-size:10px;color:var(--muted);letter-spacing:1px;text-transform:uppercase;margin-bottom:8px">Rural Reference Anchors</div>
+          <div class="anchor-list" id="u-anchors"></div>
+        </div>
+        <div class="suggestion-box" id="u-suggestions" style="display:none"></div>
+        <div style="margin-top:14px;display:flex;gap:8px;flex-wrap:wrap">
+          <button class="btn btn-secondary" onclick="downloadReportCSV()">Download Report CSV</button>
+          <button class="btn btn-secondary" onclick="downloadReportPDF()">Download Report PDF</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAB: FORECAST ══ -->
+  <div class="tab-panel" id="panel-forecast">
+    <div class="card">
+      <div class="card-title">Multi-Year Temperature Forecast</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Longitude</label>
+          <input type="number" id="f-lon" value="80.25" step="0.001" min="80.00" max="80.30">
+        </div>
+        <div class="field">
+          <label>Latitude</label>
+          <input type="number" id="f-lat" value="13.07" step="0.001" min="12.80" max="13.30">
+        </div>
+        <div class="field">
+          <label>Start Year</label>
+          <select id="f-start"></select>
+        </div>
+        <div class="field">
+          <label>End Year</label>
+          <select id="f-end"></select>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="runForecast()" id="forecastBtn">
+        <span>Run Forecast</span>
+      </button>
+      <div class="error-msg" id="forecastErr"></div>
+      <div class="result-panel" id="forecastResult">
+        <div id="forecastArea" style="font-family:var(--font-head);font-size:16px;font-weight:700;margin-bottom:12px"></div>
+        <div id="forecastSummary" style="display:flex;gap:12px;flex-wrap:wrap;margin-bottom:16px"></div>
+        <div style="overflow-x:auto">
+          <table class="forecast-table" id="forecastTable"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAB: UHI FORECAST ══ -->
+  <div class="tab-panel" id="panel-uhiforecast">
+    <div class="card">
+      <div class="card-title">UHI Intensity Forecast</div>
+      <div class="form-grid">
+        <div class="field">
+          <label>Longitude</label>
+          <input type="number" id="uf-lon" value="80.25" step="0.001" min="80.00" max="80.30">
+        </div>
+        <div class="field">
+          <label>Latitude</label>
+          <input type="number" id="uf-lat" value="13.07" step="0.001" min="12.80" max="13.30">
+        </div>
+        <div class="field">
+          <label>Start Year</label>
+          <select id="uf-start"></select>
+        </div>
+        <div class="field">
+          <label>End Year</label>
+          <select id="uf-end"></select>
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="runUHIForecast()" id="ufBtn">
+        <span>Run UHI Forecast</span>
+      </button>
+      <div class="error-msg" id="ufErr"></div>
+      <div class="result-panel" id="ufResult">
+        <div id="ufArea" style="font-family:var(--font-head);font-size:16px;font-weight:700;margin-bottom:12px"></div>
+        <div style="overflow-x:auto">
+          <table class="forecast-table" id="ufTable"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAB: HISTORICAL ══ -->
+  <div class="tab-panel" id="panel-history">
+    <div class="card">
+      <div class="card-title">Historical Data (2020–2025)</div>
+      <div class="form-grid" style="grid-template-columns:1fr 1fr auto">
+        <div class="field">
+          <label>Longitude</label>
+          <input type="number" id="h-lon" value="80.25" step="0.001" min="80.00" max="80.30">
+        </div>
+        <div class="field">
+          <label>Latitude</label>
+          <input type="number" id="h-lat" value="13.07" step="0.001" min="12.80" max="13.30">
+        </div>
+      </div>
+      <button class="btn btn-primary" onclick="runHistory()" id="histBtn">
+        <span>Load Historical Data</span>
+      </button>
+      <div class="error-msg" id="histErr"></div>
+      <div class="result-panel" id="histResult">
+        <div id="histArea" style="font-family:var(--font-head);font-size:15px;font-weight:700;margin-bottom:12px"></div>
+        <div class="chart-wrap">
+          <canvas id="histChart"></canvas>
+        </div>
+        <div style="overflow-x:auto;margin-top:16px">
+          <table class="forecast-table" id="histTable"></table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ══ TAB: ALL AREAS ══ -->
+  <div class="tab-panel" id="panel-areas">
+    <div class="card">
+      <div class="card-title">All Chennai Areas — Current Temperature</div>
+      <div id="areasDateTop" style="font-size:13px;color:var(--accent);font-weight:700;margin-bottom:10px">
+        Last updated: —
+      </div>
+      <div class="toolbar-row">
+        <span class="toolbar-label">Auto refresh:</span>
+        <select id="areasAutoRefresh" onchange="setupAreasAutoRefresh()" style="max-width:130px">
+          <option value="0">Off</option>
+          <option value="5" selected>Every 5 min</option>
+          <option value="10">Every 10 min</option>
+        </select>
+      </div>
+      <button class="btn btn-secondary" onclick="loadAreas()" style="margin-bottom:14px">
+        <span>Refresh Data</span>
+      </button>
+      <div id="areasMap"></div>
+      <div class="area-grid" id="areaGrid">
+        <div style="color:var(--muted);font-size:12px;grid-column:1/-1">Click Refresh Data to load all areas.</div>
+      </div>
+    </div>
+  </div>
+
+</div><!-- /wrapper -->
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.0/chart.umd.min.js"></script>
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<script>
+// ── HELPERS ───────────────────────────────────────────────────────
+const API = (path, body) =>
+  fetch(path, {
+    method: body ? 'POST' : 'GET',
+    headers: {'Content-Type':'application/json'},
+    body: body ? JSON.stringify(body) : undefined
+  }).then(r => r.json());
+
+function setLoading(btn, loading) {
+  btn.disabled = loading;
+  btn.innerHTML = loading
+    ? '<span class="spinner"></span><span>Loading…</span>'
+    : `<span>${btn.dataset.label || 'Run'}</span>`;
+}
+
+function showError(id, msg) {
+  const el = document.getElementById(id);
+  el.textContent = '⚠ ' + msg;
+  el.classList.add('visible');
+  setTimeout(() => el.classList.remove('visible'), 5000);
+}
+
+function clearError(id) {
+  document.getElementById(id).classList.remove('visible');
+}
+
+/** Matches /api/predict and /api/uhi_intensity bounds (Chennai study area). */
+function predictTabBoundsError(lon, lat, year, month) {
+  const lo = Number(lon), la = Number(lat), y = Number(year), m = Number(month);
+  if (!Number.isFinite(lo) || lo < 80 || lo > 80.3)
+    return 'Longitude must be between 80.00 and 80.30';
+  if (!Number.isFinite(la) || la < 12.8 || la > 13.3)
+    return 'Latitude must be between 12.80 and 13.30';
+  if (!Number.isFinite(m) || m < 1 || m > 12)
+    return 'Month must be 1-12';
+  if (!Number.isFinite(y) || y < 2026 || y > 2030)
+    return 'Year must be 2026-2030';
+  return null;
+}
+
+function chennaiCoordsError(lon, lat) {
+  const lo = Number(lon), la = Number(lat);
+  if (!Number.isFinite(lo) || lo < 80 || lo > 80.3)
+    return 'Longitude must be between 80.00 and 80.30';
+  if (!Number.isFinite(la) || la < 12.8 || la > 13.3)
+    return 'Latitude must be between 12.80 and 13.30';
+  return null;
+}
+
+function heatClass(level) {
+  const map = {mild:'mild',moderate:'moderate',high:'high',extreme:'extreme'};
+  return 'badge-' + (map[level] || 'moderate');
+}
+
+function catClass(cat) {
+  const map = {negligible:'cat-negligible',low:'cat-low',moderate:'cat-moderate',
+               high:'cat-high',severe:'cat-severe'};
+  return map[(cat||'').toLowerCase()] || 'cat-moderate';
+}
+
+function needlePos(intensity) {
+  // Map 0-5+ °C to 0-100%
+  return Math.min(98, Math.max(1, (intensity / 5) * 100));
+}
+
+let predictTrendChartObj = null;
+let areasMap = null;
+let areaMarkersLayer = null;
+let areasRefreshTimer = null;
+
+function heatColorByTemp(t) {
+  if (t > 36) return '#ff5c35';
+  if (t > 34) return '#ff8c42';
+  if (t > 32) return '#ffb830';
+  return '#00d4c8';
+}
+
+function renderSuggestionBlock(block) {
+  const box = document.getElementById('u-suggestions');
+  if (!block || !Array.isArray(block.suggestions) || block.suggestions.length === 0) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+
+  const a = block.analysis || {};
+  const years = Array.isArray(a.years_used) && a.years_used.length ? a.years_used.join(', ') : 'N/A';
+  const analysisLine = `
+    Based on ${years} data · Avg: ${a.historical_month_avg_last5 ?? 'N/A'}°C ·
+    Trend: ${a.trend_c_per_year_last5 ?? 'N/A'}°C/year ·
+    Delta vs avg: ${a.difference_vs_last5_avg ?? 'N/A'}°C
+  `;
+
+  box.innerHTML = `
+    <div class="suggestion-title">${block.title || 'Location-based suggestions'}</div>
+    <div class="suggestion-analysis">${analysisLine}</div>
+    <ul class="suggestion-list">
+      ${block.suggestions.map(s => `<li>${s}</li>`).join('')}
+    </ul>
+  `;
+  box.style.display = 'block';
+}
+
+// ── TAB SWITCHING ─────────────────────────────────────────────────
+function switchTab(name, btn) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('panel-' + name).classList.add('active');
+  btn.classList.add('active');
+  if (name === 'areas') {
+    if (document.getElementById('areaGrid').children.length <= 1) loadAreas();
+    // Leaflet map often needs explicit resize after tab becomes visible.
+    setTimeout(() => {
+      if (areasMap) areasMap.invalidateSize(true);
+    }, 180);
+  }
+}
+
+// ── YEAR DROPDOWNS ────────────────────────────────────────────────
+function populateYears() {
+  const years = [];
+  for (let y = 2026; y <= 2030; y++) years.push(y);
+  const now = Math.min(2030, Math.max(2026, new Date().getFullYear()));
+
+  [['p-year', now], ['u-year', now]].forEach(([id, def]) => {
+    const sel = document.getElementById(id);
+    years.forEach(y => {
+      const o = document.createElement('option');
+      o.value = y; o.textContent = y;
+      if (y === def) o.selected = true;
+      sel.appendChild(o);
+    });
+  });
+
+  [['f-start','uf-start'], ['f-end','uf-end']].forEach(([sid, uid]) => {
+    [sid, uid].forEach((id, i) => {
+      const sel = document.getElementById(id);
+      const def = i === 0 ? Math.max(2026, now) : 2030;
+      years.forEach(y => {
+        const o = document.createElement('option');
+        o.value = y; o.textContent = y;
+        if (y === def) o.selected = true;
+        sel.appendChild(o);
+      });
+    });
+  });
+}
+
+// ── STORE LABELS ─────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  populateYears();
+  document.querySelectorAll('.btn').forEach(b => {
+    b.dataset.label = b.querySelector('span')?.textContent || b.textContent;
+  });
+  loadStatus();
+  setupAreasAutoRefresh();
+});
+
+// ── STATUS ────────────────────────────────────────────────────────
+async function loadStatus() {
+  try {
+    const d = await API('/api/status');
+    const dot = document.getElementById('statusDot');
+    const txt = document.getElementById('statusText');
+    dot.className = 'dot ' + (d.model_loaded ? 'live' : 'sim');
+    txt.textContent = d.model_loaded ? d.model_type : 'Simulating';
+
+  } catch(e) {
+    document.getElementById('statusText').textContent = 'Offline';
+  }
+}
+
+// ── PREDICT ───────────────────────────────────────────────────────
+async function runPredict() {
+  const btn = document.getElementById('predictBtn');
+  clearError('predictErr');
+  const lon = +document.getElementById('p-lon').value;
+  const lat = +document.getElementById('p-lat').value;
+  const year = +document.getElementById('p-year').value;
+  const month = +document.getElementById('p-month').value;
+  const be = predictTabBoundsError(lon, lat, year, month);
+  if (be) {
+    showError('predictErr', be);
+    document.getElementById('predictResult').classList.remove('visible');
+    return;
+  }
+  setLoading(btn, true);
+  try {
+    const d = await API('/api/predict', {
+      longitude: lon,
+      latitude:  lat,
+      year:      year,
+      month:     month,
+    });
+    if (d.error) { showError('predictErr', d.error); return; }
+
+    document.getElementById('r-temp').textContent = d.temperature;
+
+    const badges = document.getElementById('r-badges');
+    badges.innerHTML = `
+      <span class="badge badge-area">${d.area}</span>
+      <span class="badge badge-season">${d.season}</span>
+      <span class="badge badge-season">${d.month} ${d.year}</span>
+      <span class="badge ${heatClass(d.heat_level)}">${d.heat_level.toUpperCase()}</span>
+    `;
+    // Color the temp
+    const colors = {mild:'var(--mild)',moderate:'var(--moderate)',high:'var(--high)',extreme:'var(--extreme)'};
+    document.getElementById('r-temp').style.color = colors[d.heat_level] || 'var(--accent)';
+    await loadPredictTrendChart(lon, lat, year, month, d.temperature);
+
+    document.getElementById('predictResult').classList.add('visible');
+    document.getElementById('predictResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch(e) {
+    showError('predictErr', 'Request failed. Is the server running?');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+async function loadPredictTrendChart(lon, lat, year, month, predictedTemp) {
+  try {
+    const d = await API('/api/predict_trend', { longitude: lon, latitude: lat, year, month });
+    if (d.error) return;
+
+    const hist = Array.isArray(d.historical_last5) ? d.historical_last5 : [];
+    const labels = hist.map(x => String(x.year));
+    const values = hist.map(x => Number(x.temperature));
+    labels.push(String(year));
+    values.push(Number(predictedTemp));
+
+    const ctx = document.getElementById('predictTrendChart').getContext('2d');
+    if (predictTrendChartObj) predictTrendChartObj.destroy();
+    predictTrendChartObj = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          label: `Past 5 years (${d.month}) + Prediction`,
+          data: values,
+          borderColor: '#ffb830',
+          backgroundColor: 'rgba(255,184,48,.12)',
+          fill: true,
+          tension: 0.35,
+          pointBackgroundColor: labels.map((_, i) => i === labels.length - 1 ? '#ff5c35' : '#ffb830'),
+          pointRadius: labels.map((_, i) => i === labels.length - 1 ? 6 : 4),
+        }]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: '#6b7488', font: { family: 'DM Mono' } } } },
+        scales: {
+          x: { ticks: { color: '#6b7488' }, grid: { color: 'rgba(31,37,48,.8)' } },
+          y: { ticks: { color: '#6b7488' }, grid: { color: 'rgba(31,37,48,.8)' } }
+        }
+      }
+    });
+  } catch (e) {
+    // Keep prediction flow smooth even if trend chart fails.
+  }
+}
+
+// ── UHI ───────────────────────────────────────────────────────────
+async function runUHI() {
+  const btn = document.getElementById('uhiBtn');
+  clearError('uhiErr');
+  const lon = +document.getElementById('u-lon').value;
+  const lat = +document.getElementById('u-lat').value;
+  const year = +document.getElementById('u-year').value;
+  const month = +document.getElementById('u-month').value;
+  const be = predictTabBoundsError(lon, lat, year, month);
+  if (be) {
+    showError('uhiErr', be);
+    document.getElementById('uhiResult').classList.remove('visible');
+    return;
+  }
+  setLoading(btn, true);
+  try {
+    const d = await API('/api/uhi_intensity', {
+      longitude: lon,
+      latitude:  lat,
+      year:      year,
+      month:     month,
+    });
+    if (d.error) { showError('uhiErr', d.error); return; }
+
+    document.getElementById('u-urban').textContent  = d.urban_temp + ' °C';
+    document.getElementById('u-rural').textContent  = d.rural_baseline + ' °C';
+    document.getElementById('u-area').textContent   = d.area + ' · ' + d.month + ' ' + d.year;
+    document.getElementById('u-intensity').textContent = d.uhi_intensity;
+    document.getElementById('u-desc').textContent   = d.description;
+
+    const cat = document.getElementById('u-category');
+    cat.textContent  = d.category;
+    cat.className    = 'uhi-category ' + catClass(d.severity);
+
+    document.getElementById('uhiNeedle').style.left = needlePos(d.uhi_intensity) + '%';
+
+    // Anchors
+    const al = document.getElementById('u-anchors');
+    al.innerHTML = (d.rural_anchors || []).map(a => `
+      <div class="anchor-item">
+        <div class="an">${a.area}</div>
+        <div class="at">${a.temperature} °C</div>
+        <div style="font-size:10px;color:var(--muted)">${a.latitude.toFixed(3)}, ${a.longitude.toFixed(3)}</div>
+      </div>`).join('');
+    renderSuggestionBlock(d.suggestion_block);
+
+    document.getElementById('uhiResult').classList.add('visible');
+    document.getElementById('uhiResult').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  } catch(e) {
+    showError('uhiErr', 'Request failed. Is the server running?');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+// ── FORECAST ─────────────────────────────────────────────────────
+async function runForecast() {
+  const btn = document.getElementById('forecastBtn');
+  clearError('forecastErr');
+  const flon = +document.getElementById('f-lon').value;
+  const flat = +document.getElementById('f-lat').value;
+  const ce = chennaiCoordsError(flon, flat);
+  if (ce) { showError('forecastErr', ce); return; }
+  setLoading(btn, true);
+  try {
+    const d = await API('/api/forecast', {
+      longitude:  flon,
+      latitude:   flat,
+      start_year: +document.getElementById('f-start').value,
+      end_year:   +document.getElementById('f-end').value,
+    });
+    if (d.error) { showError('forecastErr', d.error); return; }
+
+    document.getElementById('forecastArea').textContent = d.area;
+
+    // Summary pills
+    const sum = document.getElementById('forecastSummary');
+    sum.innerHTML = d.forecast.map(yr => `
+      <div class="metric" style="padding:10px;flex:1;min-width:100px;text-align:center">
+        <div class="metric-val" style="font-size:16px">${yr.annual_avg}°C</div>
+        <div class="metric-label">${yr.year} avg</div>
+        <div style="font-size:10px;color:var(--high);margin-top:2px">peak ${yr.peak}°C</div>
+      </div>`).join('');
+
+    // Table
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const tbl = document.getElementById('forecastTable');
+    tbl.innerHTML = `<thead><tr><th>Month</th>${d.forecast.map(yr=>`<th>${yr.year}</th>`).join('')}</tr></thead>`;
+    const tbody = document.createElement('tbody');
+    for (let m = 0; m < 12; m++) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${months[m]}</td>`;
+      d.forecast.forEach(yr => {
+        const row = yr.months[m];
+        tr.innerHTML += `<td class="temp-cell" style="color:var(--${row.heat_level === 'extreme' ? 'extreme' : row.heat_level === 'high' ? 'high' : row.heat_level === 'moderate' ? 'moderate' : 'mild'})">${row.temperature}</td>`;
+      });
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    document.getElementById('forecastResult').classList.add('visible');
+  } catch(e) {
+    showError('forecastErr', 'Request failed.');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+// ── UHI FORECAST ─────────────────────────────────────────────────
+async function runUHIForecast() {
+  const btn = document.getElementById('ufBtn');
+  clearError('ufErr');
+  const flon = +document.getElementById('uf-lon').value;
+  const flat = +document.getElementById('uf-lat').value;
+  const ce = chennaiCoordsError(flon, flat);
+  if (ce) { showError('ufErr', ce); return; }
+  setLoading(btn, true);
+  try {
+    const d = await API('/api/uhi_forecast', {
+      longitude:  flon,
+      latitude:   flat,
+      start_year: +document.getElementById('uf-start').value,
+      end_year:   +document.getElementById('uf-end').value,
+    });
+    if (d.error) { showError('ufErr', d.error); return; }
+
+    document.getElementById('ufArea').textContent = d.area;
+    const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+    const tbl = document.getElementById('ufTable');
+    tbl.innerHTML = `<thead><tr><th>Month</th>${d.uhi_forecast.map(yr=>`<th>${yr.year}<br><span style="font-weight:400;color:var(--muted);font-size:10px">avg ${yr.avg_uhi}°C</span></th>`).join('')}</tr></thead>`;
+    const tbody = document.createElement('tbody');
+    for (let m = 0; m < 12; m++) {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${months[m]}</td>`;
+      d.uhi_forecast.forEach(yr => {
+        const row = yr.months[m];
+        const cc = catClass(row.severity);
+        tr.innerHTML += `<td><span style="font-family:var(--font-head);font-weight:700">${row.uhi_intensity}°C</span><br><span class="uhi-category ${cc}" style="font-size:9px;padding:1px 6px">${row.category}</span></td>`;
+      });
+      tbody.appendChild(tr);
+    }
+    tbl.appendChild(tbody);
+    document.getElementById('ufResult').classList.add('visible');
+  } catch(e) {
+    showError('ufErr', 'Request failed.');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+// ── HISTORICAL ────────────────────────────────────────────────────
+let histChartObj = null;
+async function runHistory() {
+  const btn = document.getElementById('histBtn');
+  clearError('histErr');
+  const hlon = +document.getElementById('h-lon').value;
+  const hlat = +document.getElementById('h-lat').value;
+  const ce = chennaiCoordsError(hlon, hlat);
+  if (ce) { showError('histErr', ce); return; }
+  setLoading(btn, true);
+  try {
+    const d = await API('/api/historical', {
+      longitude: hlon,
+      latitude:  hlat,
+    });
+    if (d.error) { showError('histErr', d.error); return; }
+
+    document.getElementById('histArea').textContent = d.area + ` (${d.latitude.toFixed(4)}, ${d.longitude.toFixed(4)})`;
+
+    const labels = d.historical.map(r => r.year);
+    const temps  = d.historical.map(r => r.temperature);
+
+    if (histChartObj) histChartObj.destroy();
+    const ctx = document.getElementById('histChart').getContext('2d');
+    histChartObj = new Chart(ctx, {
+      type: 'line',
+      data: {
+        labels,
+        datasets: [{
+          label: 'Temperature (°C)',
+          data: temps,
+          borderColor: '#ff5c35',
+          backgroundColor: 'rgba(255,92,53,.12)',
+          fill: true,
+          tension: 0.4,
+          pointBackgroundColor: '#ff5c35',
+          pointRadius: 5,
+        }]
+      },
+      options: {
+        responsive: true, maintainAspectRatio: false,
+        plugins: { legend: { labels: { color: '#6b7488', font: { family: 'DM Mono' } } } },
+        scales: {
+          x: { ticks: { color: '#6b7488' }, grid: { color: 'rgba(31,37,48,.8)' } },
+          y: { ticks: { color: '#6b7488' }, grid: { color: 'rgba(31,37,48,.8)' } }
+        }
+      }
+    });
+
+    const tbl = document.getElementById('histTable');
+    tbl.innerHTML = `<thead><tr><th>Year</th><th>Temperature (°C)</th></tr></thead>`;
+    const tbody = document.createElement('tbody');
+    d.historical.forEach(r => {
+      const tr = document.createElement('tr');
+      tr.innerHTML = `<td>${r.year}</td><td class="temp-cell" style="color:var(--accent)">${r.temperature}</td>`;
+      tbody.appendChild(tr);
+    });
+    tbl.appendChild(tbody);
+    document.getElementById('histResult').classList.add('visible');
+  } catch(e) {
+    showError('histErr', 'Request failed.');
+  } finally {
+    setLoading(btn, false);
+  }
+}
+
+// ── ALL AREAS ─────────────────────────────────────────────────────
+async function loadAreas() {
+  const grid = document.getElementById('areaGrid');
+  const topDate = document.getElementById('areasDateTop');
+  grid.innerHTML = '<div style="color:var(--muted);font-size:12px">Loading…</div>';
+  topDate.textContent = 'Last updated: Loading...';
+  try {
+    const d = await API('/api/areas');
+    if (Array.isArray(d.areas) && d.areas.length > 0) {
+      const onlyDate = d.areas[0].date || 'N/A';
+      const nowStr = new Date().toLocaleString();
+      topDate.textContent = `Last updated: ${nowStr} (Data date: ${onlyDate})`;
+    } else {
+      topDate.textContent = 'Last updated: N/A';
+    }
+    const colors = { mild:'var(--mild)', moderate:'var(--moderate)', high:'var(--high)', extreme:'var(--extreme)' };
+    const heatLevel = t => t > 36 ? 'extreme' : t > 34 ? 'high' : t > 32 ? 'moderate' : 'mild';
+
+    grid.innerHTML = d.areas.map(a => {
+      const hl = heatLevel(a.current_temp);
+      return `<div class="area-card" onclick="fillCoords(${a.lon},${a.lat})">
+        <div class="area-name">${a.name}</div>
+        <div class="area-temp" style="color:${colors[hl]}">${a.current_temp}°C</div>
+        <div class="area-season">${a.season}</div>
+      </div>`;
+    }).join('');
+    renderAreasMap(d.areas || []);
+  } catch(e) {
+    grid.innerHTML = '<div style="color:var(--high)">Failed to load areas.</div>';
+    topDate.textContent = 'Last updated: unavailable';
+  }
+}
+
+function renderAreasMap(areas) {
+  if (!areasMap) {
+    areasMap = L.map('areasMap').setView([13.08, 80.23], 11);
+    L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 18,
+      attribution: '&copy; OpenStreetMap contributors'
+    }).addTo(areasMap);
+    areaMarkersLayer = L.layerGroup().addTo(areasMap);
+  }
+
+  areaMarkersLayer.clearLayers();
+  areas.forEach(a => {
+    const color = heatColorByTemp(Number(a.current_temp));
+    L.circleMarker([a.lat, a.lon], {
+      radius: 8,
+      color,
+      fillColor: color,
+      fillOpacity: 0.8,
+      weight: 1
+    })
+      .bindPopup(`<b>${a.name}</b><br/>${a.current_temp}°C<br/>${a.season}`)
+      .addTo(areaMarkersLayer);
+  });
+  // Ensure full redraw after markers update.
+  setTimeout(() => {
+    if (areasMap) areasMap.invalidateSize(true);
+  }, 120);
+}
+
+function setupAreasAutoRefresh() {
+  const sel = document.getElementById('areasAutoRefresh');
+  if (!sel) return;
+  const mins = Number(sel.value || 0);
+  if (areasRefreshTimer) {
+    clearInterval(areasRefreshTimer);
+    areasRefreshTimer = null;
+  }
+  if (mins > 0) {
+    areasRefreshTimer = setInterval(loadAreas, mins * 60 * 1000);
+  }
+}
+
+async function fetchReportPayload() {
+  const lon = +document.getElementById('u-lon').value;
+  const lat = +document.getElementById('u-lat').value;
+  const year = +document.getElementById('u-year').value;
+  const month = +document.getElementById('u-month').value;
+  const be = predictTabBoundsError(lon, lat, year, month);
+  if (be) {
+    showError('uhiErr', be);
+    return null;
+  }
+  const d = await API('/api/report_data', { longitude: lon, latitude: lat, year, month });
+  if (d.error) {
+    showError('uhiErr', d.error);
+    return null;
+  }
+  return d;
+}
+
+async function downloadReportCSV() {
+  const d = await fetchReportPayload();
+  if (!d) return;
+  const suggestions = Array.isArray(d.suggestions) ? d.suggestions : [];
+  const tips = Array.isArray(d.simple_heat_tips) ? d.simple_heat_tips : [];
+  const pastArr = Array.isArray(d.past_last5_same_month) ? d.past_last5_same_month : [];
+  const futureArr = Array.isArray(d.future_next5_same_month) ? d.future_next5_same_month : [];
+  const analysis = d.analysis || {};
+  const rows = [
+    ['Section', 'Metric', 'Area', 'Month', 'Year', 'Value', 'Unit', 'Notes'],
+    ['Report', 'Generated At', d.area, d.month, d.year, d.generated_at, '', 'UHI Location Report'],
+    ['Location', 'Latitude', d.area, d.month, d.year, d.latitude, '', ''],
+    ['Location', 'Longitude', d.area, d.month, d.year, d.longitude, '', ''],
+    ['Location', 'Season', d.area, d.month, d.year, d.season, '', ''],
+    ['Present', 'Predicted Temperature', d.area, d.month, d.year, d.predicted_temperature, 'C', ''],
+    ['Present', 'Rural Baseline', d.area, d.month, d.year, d.rural_baseline, 'C', ''],
+    ['Present', 'UHI Intensity', d.area, d.month, d.year, d.uhi_intensity, 'C', d.uhi_category || ''],
+    ['Present', 'Trend Last 5 Years', d.area, d.month, d.year, analysis.trend_c_per_year_last5 ?? 'NA', 'C/year', ''],
+    ['Present', 'Difference vs Last 5Y Avg', d.area, d.month, d.year, analysis.difference_vs_last5_avg ?? 'NA', 'C', ''],
+    ...pastArr.map(x => ['Past', 'Temperature', d.area, d.month, x.year, x.temperature, 'C', 'Same month historical']),
+    ...futureArr.map(x => ['Future', 'Forecast Temperature', d.area, d.month, x.year, x.temperature, 'C', 'Same month projection']),
+    ...suggestions.map((s, i) => ['Suggestions', `Suggestion ${i + 1}`, d.area, d.month, d.year, s, '', '']),
+    ...tips.map((t, i) => ['Tips', `Heat Tip ${i + 1}`, d.area, d.month, d.year, t, '', ''])
+  ];
+  const csv = rows.map(r => r
+    .map(c => `"${String(c).replaceAll('"','""')}"`)
+    .join(',')
+  ).join('\n');
+  const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `uhi_report_${d.area.replace(/\s+/g,'_')}_${d.year}_${d.month}.csv`;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+async function downloadReportPDF() {
+  const d = await fetchReportPayload();
+  if (!d) return;
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF();
+  const pageW = doc.internal.pageSize.getWidth();
+  let y = 12;
+  const a = d.analysis || {};
+
+  // jsPDF default font does not support many emoji glyphs.
+  // Keep text ASCII-safe to avoid corrupted symbols in output.
+  const ascii = (txt) => String(txt).replace(/[^\x00-\x7F]/g, '');
+  const safeText = (txt, x, yy) => doc.text(ascii(txt), x, yy);
+  const sectionTitle = (title) => {
+    doc.setFillColor(22, 26, 34);
+    doc.roundedRect(10, y, pageW - 20, 8, 2, 2, 'F');
+    doc.setTextColor(255, 184, 48);
+    doc.setFontSize(11);
+    safeText(title, 18, y + 5.4);
+    y += 12;
+  };
+  const bulletLines = (items) => {
+    doc.setTextColor(30, 30, 30);
+    doc.setFontSize(10.5);
+    items.forEach((it) => {
+      const wrapped = doc.splitTextToSize(`- ${it}`, pageW - 28);
+      doc.text(wrapped, 14, y);
+      y += (wrapped.length * 5.2);
+    });
+    y += 2;
+  };
+  const drawEmoji = (emoji, x, yy, px = 18) => {
+    // Draw emoji to canvas and embed as image for reliable PDF output.
+    const c = document.createElement('canvas');
+    c.width = px * 2;
+    c.height = px * 2;
+    const cx = c.getContext('2d');
+    cx.font = `${px}px "Segoe UI Emoji", "Noto Color Emoji", "Apple Color Emoji", sans-serif`;
+    cx.textAlign = 'center';
+    cx.textBaseline = 'middle';
+    cx.fillText(emoji, c.width / 2, c.height / 2);
+    const data = c.toDataURL('image/png');
+    doc.addImage(data, 'PNG', x, yy - 4.2, 4.2, 4.2);
+  };
+
+  // Header banner
+  doc.setFillColor(255, 92, 53);
+  doc.roundedRect(10, y, pageW - 20, 16, 3, 3, 'F');
+  doc.setTextColor(255, 255, 255);
+  doc.setFontSize(16);
+  drawEmoji('🔥', 14, y + 6.8);
+  safeText('UHI Project Report', 20.5, y + 6.8);
+  doc.setFontSize(10);
+  safeText(`Generated: ${d.generated_at}`, 14, y + 12.8);
+  y += 22;
+
+  sectionTitle('Area Snapshot');
+  drawEmoji('📍', 12.2, y - 6.8);
+  doc.setTextColor(30, 30, 30);
+  doc.setFontSize(11);
+  safeText(`Area: ${d.area}`, 14, y); y += 6;
+  safeText(`Coordinates: ${d.latitude}, ${d.longitude}`, 14, y); y += 6;
+  safeText(`Month/Year: ${d.month} ${d.year} (${d.season})`, 14, y); y += 9;
+
+  // Metrics cards
+  const cardW = (pageW - 28) / 3;
+  const metrics = [
+    { label: 'Pred Temp', val: `${d.predicted_temperature} C` },
+    { label: 'Rural Base', val: `${d.rural_baseline} C` },
+    { label: 'UHI', val: `${d.uhi_intensity} C (${d.uhi_category})` }
+  ];
+  metrics.forEach((m, i) => {
+    const x = 10 + i * (cardW + 4);
+    doc.setFillColor(245, 247, 250);
+    doc.roundedRect(x, y, cardW, 16, 2, 2, 'F');
+    doc.setTextColor(90, 90, 90);
+    doc.setFontSize(9.5);
+    safeText(m.label, x + 3, y + 5.5);
+    doc.setTextColor(255, 92, 53);
+    doc.setFontSize(11);
+    safeText(m.val, x + 3, y + 12.5);
+  });
+  y += 22;
+
+  sectionTitle('Past and Future (Same Month)');
+  drawEmoji('📈', 12.2, y - 6.8);
+  const past = (d.past_last5_same_month || []).map(x => `${x.year}: ${x.temperature} C`);
+  const future = (d.future_next5_same_month || []).map(x => `${x.year}: ${x.temperature} C`);
+  bulletLines([
+    `Past 5 years (${d.month}): ${past.join(' | ') || 'NA'}`,
+    `Current predicted (${d.year}): ${d.predicted_temperature} C`,
+    `Future next 5 years (${d.month}): ${future.join(' | ') || 'NA'}`
+  ]);
+
+  sectionTitle('Suggestions to Reduce Heat');
+  drawEmoji('💡', 12.2, y - 6.8);
+  bulletLines((d.suggestions || []).map(s => `${s}`));
+
+  sectionTitle('Why these suggestions (selected location)');
+  drawEmoji('🧠', 12.2, y - 6.8);
+  bulletLines([
+    `UHI intensity: ${a.uhi_intensity ?? d.uhi_intensity} C`,
+    `Rural temperature: ${a.rural_temperature ?? d.rural_baseline} C`,
+    `Last 5-year trend: ${a.trend_c_per_year_last5 ?? 'NA'} C/year`,
+    `Difference vs last-5 avg: ${a.difference_vs_last5_avg ?? 'NA'} C`,
+    `Years used: ${(a.years_used || []).join(', ') || 'NA'}`
+  ]);
+
+  sectionTitle('Simple Heat Tips');
+  drawEmoji('✅', 12.2, y - 6.8);
+  bulletLines((d.simple_heat_tips || []).map(s => s));
+
+  doc.setTextColor(120, 120, 120);
+  doc.setFontSize(9);
+  safeText('Note: Live API is used only in All Areas tab. This report uses project model + dataset logic.', 10, 287);
+  doc.save(`uhi_report_${d.area.replace(/\s+/g,'_')}_${d.year}_${d.month}.pdf`);
+}
+
+function fillCoords(lon, lat) {
+  ['p-lon','u-lon','f-lon','uf-lon','h-lon'].forEach(id => {
+    const el = document.getElementById(id); if(el) el.value = lon;
+  });
+  ['p-lat','u-lat','f-lat','uf-lat','h-lat'].forEach(id => {
+    const el = document.getElementById(id); if(el) el.value = lat;
+  });
+  // Switch to predict tab
+  document.querySelectorAll('.tab').forEach(t => t.classList.remove('active'));
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelector('.tab').classList.add('active');
+  document.getElementById('panel-predict').classList.add('active');
+}
+</script>
+</body>
+</html>
